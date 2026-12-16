@@ -273,6 +273,10 @@ import (
 // A File is NOT safe for concurrent use from multiple goroutines.
 // This is stricter than *os.File (which is concurrent-safe at the kernel level).
 // If concurrent access is needed, callers must provide external synchronization.
+//
+// If WriteAt or Truncate fails, the File may stop working and return ErrUnusable until you close it and open it again.
+//
+// Reopening doesn't undo what was already written, and may not work if the file header was damaged.
 type File struct {
 	ctx        unsafe.Pointer // C-allocated context (64-byte aligned, 512 bytes)
 	scratchBuf unsafe.Pointer // C-allocated scratch buffer
@@ -342,10 +346,7 @@ func allocResources(store Store, algID C.int, chunkSize int) (*resources, error)
 
 // Create creates a new encrypted file on the given store.
 //
-// Create considers the store to already contain a file when its size is
-// at least HeaderSize (64) bytes. If so and Truncate is not set in opts,
-// Create returns ErrExists. Stores smaller than HeaderSize are treated
-// as empty regardless of their contents.
+// If the store isn't empty, whatever it contains, Create returns ErrExists unless Truncate is set.
 func Create(store Store, key []byte, opts *Options) (*File, error) {
 	if opts == nil {
 		return nil, fmt.Errorf("raf: options are required for Create")
@@ -600,6 +601,7 @@ func (f *File) Close() error {
 }
 
 // Info returns metadata about the open file.
+// The size is 0 if the File stopped working after a failed write.
 func (f *File) Info() FileInfo {
 	size, _ := f.Size()
 	return FileInfo{
@@ -610,8 +612,9 @@ func (f *File) Info() FileInfo {
 }
 
 // mapErrno converts a C errno (returned via CGO's multi-value form) to a Go error.
-// If the errno is EIO (set by our callback shims), it returns the stashed
-// Go error from the callbackState, giving callers the real Store error.
+// If the Store returned an error, callers get that one instead.
+//
+// Don't compare the errno with Go's syscall constants, they are different on Windows.
 func mapErrno(err error, state *callbackState) error {
 	if state != nil && state.lastErr != nil {
 		stashed := state.lastErr
@@ -623,14 +626,16 @@ func mapErrno(err error, state *callbackState) error {
 		return fmt.Errorf("raf: %w", err)
 	}
 	switch e {
-	case syscall.EBADMSG:
+	case C.EBADMSG:
 		return ErrAuth
-	case syscall.EEXIST:
+	case C.EEXIST:
 		return ErrExists
-	case syscall.EOVERFLOW:
+	case C.EOVERFLOW:
 		return ErrOverflow
-	case syscall.EINVAL:
+	case C.EINVAL:
 		return ErrInvalidHeader
+	case C.EIO:
+		return ErrUnusable
 	default:
 		return fmt.Errorf("raf: %w", e)
 	}

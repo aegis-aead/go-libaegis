@@ -251,6 +251,18 @@ func TestCreateExists(t *testing.T) {
 	f2.Close()
 }
 
+func TestCreateKeepsForeignContent(t *testing.T) {
+	if !common.Available {
+		t.Skip("CGO not available")
+	}
+
+	store := &memStore{data: []byte("x")}
+	_, err := Create(store, make([]byte, 16), &Options{Algorithm: AEGIS128L})
+	if err != ErrExists || string(store.data) != "x" {
+		t.Fatalf("Create on a non-empty store: got %v, want ErrExists and no changes", err)
+	}
+}
+
 func TestTruncate(t *testing.T) {
 	if !common.Available {
 		t.Skip("CGO not available")
@@ -698,6 +710,64 @@ func (s *failReadStore) SetSize(size int64) error {
 
 func (s *failReadStore) Sync() error {
 	return nil
+}
+
+type failWriteStore struct {
+	*memStore
+	failing bool
+}
+
+func (s *failWriteStore) WriteAt(p []byte, off int64) (int, error) {
+	if s.failing {
+		return 0, errors.New("write boom")
+	}
+	return s.memStore.WriteAt(p, off)
+}
+
+func TestReopenAfterFailedWrite(t *testing.T) {
+	if !common.Available {
+		t.Skip("CGO not available")
+	}
+
+	for name, modify := range map[string]func(*File) error{
+		"WriteAt":  func(f *File) error { _, err := f.WriteAt([]byte("modified"), 0); return err },
+		"Truncate": func(f *File) error { return f.Truncate(4) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := &failWriteStore{memStore: newMemStore()}
+			key := make([]byte, 16)
+			want := []byte("original")
+
+			f, err := Create(store, key, &Options{Algorithm: AEGIS128L})
+			if err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+			if _, err = f.WriteAt(want, 0); err != nil {
+				t.Fatalf("WriteAt: %v", err)
+			}
+
+			store.failing = true
+			if err = modify(f); err == nil {
+				t.Fatal("expected the store error")
+			}
+			store.failing = false
+
+			if _, err = f.Size(); err != ErrUnusable {
+				t.Fatalf("Size after a failed write: got %v, want ErrUnusable", err)
+			}
+			f.Close()
+
+			f, err = Open(store, key, nil)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			defer f.Close()
+			got := make([]byte, len(want))
+			if _, err = f.ReadAt(got, 0); err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("ReadAt after reopening: got %q (%v), want %q", got, err, want)
+			}
+		})
+	}
 }
 
 func TestCloseSyncError(t *testing.T) {

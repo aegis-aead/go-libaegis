@@ -149,12 +149,14 @@ var (
 	// ErrBadKeyLength is returned when the key length doesn't match the algorithm.
 	ErrBadKeyLength = errors.New("raf: invalid key length")
 
-	// ErrExists is returned by Create when the store already contains a file
-	// (backing size >= HeaderSize) and Truncate was not set.
+	// ErrExists is returned by Create when the store isn't empty and Truncate wasn't set.
 	ErrExists = errors.New("raf: file already exists")
 
 	// ErrClosed is returned when operating on a closed File.
 	ErrClosed = errors.New("raf: file is closed")
+
+	// ErrUnusable is returned when the File stopped working after a failed write or truncation, and has to be closed and opened again.
+	ErrUnusable = errors.New("raf: a previous write failed, close the file and open it again")
 
 	// ErrOverflow is returned when a write would exceed capacity limits.
 	ErrOverflow = errors.New("raf: overflow")

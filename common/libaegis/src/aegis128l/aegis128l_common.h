@@ -1,3 +1,10 @@
+#ifndef AEGIS_ENCRYPT_BULK
+#    define AEGIS_ENCRYPT_BULK(dst, src, len, state)    0
+#    define AEGIS_DECRYPT_BULK(dst, src, len, state)    0
+#    define AEGIS_STREAM_BULK(dst, src, len, state)     0
+#    define AEGIS_STREAM_XOR_BULK(dst, src, len, state) 0
+#endif
+
 #define RATE      32
 #define ALIGNMENT 32
 
@@ -51,6 +58,42 @@ aegis128l_mac(uint8_t *mac, size_t maclen, uint64_t adlen, uint64_t mlen, aes_bl
     for (i = 0; i < 7; i++) {
         aegis128l_update(state, tmp, tmp);
     }
+
+    if (maclen == 16) {
+        tmp = AES_BLOCK_XOR(state[6], AES_BLOCK_XOR(state[5], state[4]));
+        tmp = AES_BLOCK_XOR(tmp, AES_BLOCK_XOR(state[3], state[2]));
+        tmp = AES_BLOCK_XOR(tmp, AES_BLOCK_XOR(state[1], state[0]));
+        AES_BLOCK_STORE(mac, tmp);
+    } else if (maclen == 32) {
+        tmp = AES_BLOCK_XOR(state[3], state[2]);
+        tmp = AES_BLOCK_XOR(tmp, AES_BLOCK_XOR(state[1], state[0]));
+        AES_BLOCK_STORE(mac, tmp);
+        tmp = AES_BLOCK_XOR(state[7], state[6]);
+        tmp = AES_BLOCK_XOR(tmp, AES_BLOCK_XOR(state[5], state[4]));
+        AES_BLOCK_STORE(mac + 16, tmp);
+    } else {
+        memset(mac, 0, maclen);
+    }
+}
+
+static inline void
+aegis128l_mac_finalize(uint64_t adlen, uint64_t mlen, aes_block_t *const state)
+{
+    aes_block_t tmp;
+    int         i;
+
+    tmp = AES_BLOCK_LOAD_64x2(mlen << 3, adlen << 3);
+    tmp = AES_BLOCK_XOR(tmp, state[2]);
+
+    for (i = 0; i < 7; i++) {
+        aegis128l_update(state, tmp, tmp);
+    }
+}
+
+static inline void
+aegis128l_mac_tag(uint8_t *mac, size_t maclen, const aes_block_t *state)
+{
+    aes_block_t tmp;
 
     if (maclen == 16) {
         tmp = AES_BLOCK_XOR(state[6], AES_BLOCK_XOR(state[5], state[4]));
@@ -124,6 +167,31 @@ aegis128l_enc(uint8_t *const dst, const uint8_t *const src, aes_block_t *const s
 }
 
 static inline void
+aegis128l_xor_keystream(uint8_t *const dst, const uint8_t *const src, aes_block_t *const state)
+{
+    static CRYPTO_ALIGN(AES_BLOCK_LENGTH) const uint8_t zero_[AES_BLOCK_LENGTH] = { 0 };
+
+    const aes_block_t zero = AES_BLOCK_LOAD(zero_);
+    aes_block_t       msg0, msg1;
+    aes_block_t       tmp0, tmp1;
+
+    msg0 = AES_BLOCK_LOAD(src);
+    msg1 = AES_BLOCK_LOAD(src + AES_BLOCK_LENGTH);
+    tmp0 = AES_BLOCK_XOR(msg0, state[6]);
+    tmp0 = AES_BLOCK_XOR(tmp0, state[1]);
+    tmp1 = AES_BLOCK_XOR(msg1, state[5]);
+    tmp1 = AES_BLOCK_XOR(tmp1, state[2]);
+    tmp0 = AES_BLOCK_XOR(tmp0, AES_BLOCK_AND(state[2], state[3]));
+    tmp1 = AES_BLOCK_XOR(tmp1, AES_BLOCK_AND(state[6], state[7]));
+    AES_BLOCK_STORE(dst, tmp0);
+    AES_BLOCK_STORE(dst + AES_BLOCK_LENGTH, tmp1);
+    AES_BLOCK_ENC_BARRIER();
+
+    /* Don't absorb the input, so that the keystream stays the same as the one from stream(). */
+    aegis128l_update(state, zero, zero);
+}
+
+static inline void
 aegis128l_dec(uint8_t *const dst, const uint8_t *const src, aes_block_t *const state)
 {
     aes_block_t msg0, msg1;
@@ -191,7 +259,7 @@ encrypt_detached(uint8_t *c, uint8_t *mac, size_t maclen, const uint8_t *m, size
         memcpy(src, ad + i, adlen % RATE);
         aegis128l_absorb(src, state);
     }
-    for (i = 0; i + RATE <= mlen; i += RATE) {
+    for (i = AEGIS_ENCRYPT_BULK(c, m, mlen, state); i + RATE <= mlen; i += RATE) {
         aegis128l_enc(c + i, m + i, state);
     }
     if (mlen % RATE) {
@@ -229,7 +297,7 @@ decrypt_detached(uint8_t *m, const uint8_t *c, size_t clen, const uint8_t *mac, 
         aegis128l_absorb(src, state);
     }
     if (m != NULL) {
-        for (i = 0; i + RATE <= mlen; i += RATE) {
+        for (i = AEGIS_DECRYPT_BULK(m, c, mlen, state); i + RATE <= mlen; i += RATE) {
             aegis128l_dec(m + i, c + i, state);
         }
     } else {
@@ -274,11 +342,32 @@ stream(uint8_t *out, size_t len, const uint8_t *npub, const uint8_t *k)
 
     aegis128l_init(k, npub, state);
 
-    for (i = 0; i + RATE <= len; i += RATE) {
+    for (i = AEGIS_STREAM_BULK(out, src, len, state); i + RATE <= len; i += RATE) {
         aegis128l_enc(out + i, src, state);
     }
     if (len % RATE) {
         aegis128l_enc(dst, src, state);
+        memcpy(out + i, dst, len % RATE);
+    }
+}
+
+static void
+stream_xor(uint8_t *out, const uint8_t *in, size_t len, const uint8_t *npub, const uint8_t *k)
+{
+    aegis_blocks                    state;
+    CRYPTO_ALIGN(ALIGNMENT) uint8_t src[RATE];
+    CRYPTO_ALIGN(ALIGNMENT) uint8_t dst[RATE];
+    size_t                          i;
+
+    aegis128l_init(k, npub, state);
+
+    for (i = AEGIS_STREAM_XOR_BULK(out, in, len, state); i + RATE <= len; i += RATE) {
+        aegis128l_xor_keystream(out + i, in + i, state);
+    }
+    if (len % RATE) {
+        memset(src, 0, RATE);
+        memcpy(src, in + i, len % RATE);
+        aegis128l_xor_keystream(dst, src, state);
         memcpy(out + i, dst, len % RATE);
     }
 }
@@ -294,7 +383,7 @@ encrypt_unauthenticated(uint8_t *c, const uint8_t *m, size_t mlen, const uint8_t
 
     aegis128l_init(k, npub, state);
 
-    for (i = 0; i + RATE <= mlen; i += RATE) {
+    for (i = AEGIS_ENCRYPT_BULK(c, m, mlen, state); i + RATE <= mlen; i += RATE) {
         aegis128l_enc(c + i, m + i, state);
     }
     if (mlen % RATE) {
@@ -315,7 +404,7 @@ decrypt_unauthenticated(uint8_t *m, const uint8_t *c, size_t clen, const uint8_t
 
     aegis128l_init(k, npub, state);
 
-    for (i = 0; i + RATE <= mlen; i += RATE) {
+    for (i = AEGIS_DECRYPT_BULK(m, c, mlen, state); i + RATE <= mlen; i += RATE) {
         aegis128l_dec(m + i, c + i, state);
     }
     if (mlen % RATE) {
@@ -409,7 +498,7 @@ state_encrypt_update(aegis128l_state *st_, uint8_t *c, const uint8_t *m, size_t 
         st->pos = 0;
     }
 
-    for (i = 0; i + RATE <= mlen; i += RATE) {
+    for (i = AEGIS_ENCRYPT_BULK(c, m, mlen, blocks); i + RATE <= mlen; i += RATE) {
         aegis128l_enc(c + i, m + i, blocks);
     }
 
@@ -507,7 +596,7 @@ state_decrypt_update(aegis128l_state *st_, uint8_t *m, const uint8_t *c, size_t 
     }
 
     if (m != NULL) {
-        for (i = 0; i + RATE <= clen; i += RATE) {
+        for (i = AEGIS_DECRYPT_BULK(m, c, clen, blocks); i + RATE <= clen; i += RATE) {
             aegis128l_dec(m + i, c + i, blocks);
         }
     } else {
@@ -670,6 +759,35 @@ state_mac_final(aegis128l_mac_state *st_, uint8_t *mac, size_t maclen)
     memcpy(st->blocks, blocks, sizeof blocks);
 
     return 0;
+}
+
+static int
+state_mac_verify(aegis128l_mac_state *st_, const uint8_t *mac, size_t maclen)
+{
+    uint8_t                     expected_mac[32];
+    aegis_blocks                blocks;
+    _aegis128l_mac_state *const st =
+        (_aegis128l_mac_state *) ((((uintptr_t) &st_->opaque) + (ALIGNMENT - 1)) &
+                                  ~(uintptr_t) (ALIGNMENT - 1));
+    size_t left;
+
+    memcpy(blocks, st->blocks, sizeof blocks);
+
+    left = st->adlen % RATE;
+    if (left != 0) {
+        memset(st->buf + left, 0, RATE - left);
+        aegis128l_absorb(st->buf, blocks);
+    }
+    aegis128l_mac_finalize(st->adlen, maclen, blocks);
+
+    memcpy(st->blocks, blocks, sizeof blocks);
+
+    if (maclen == 16) {
+        aegis128l_mac_tag(expected_mac, 16, blocks);
+        return aegis_tag_compare(expected_mac, mac, 16);
+    }
+    aegis128l_mac_tag(expected_mac, 32, blocks);
+    return aegis_tag_compare(expected_mac, mac, 32);
 }
 
 static void

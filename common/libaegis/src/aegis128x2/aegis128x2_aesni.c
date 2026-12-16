@@ -10,6 +10,7 @@
 #    ifdef __clang__
 #        pragma clang attribute push(__attribute__((target("aes,avx"))), apply_to = function)
 #    elif defined(__GNUC__)
+#        pragma GCC push_options
 #        pragma GCC target("aes,avx")
 #    endif
 
@@ -89,6 +90,7 @@ struct aegis128x2_implementation aegis128x2_aesni_implementation = {
     .encrypt_unauthenticated = encrypt_unauthenticated,
     .decrypt_unauthenticated = decrypt_unauthenticated,
     .stream                  = stream,
+    .stream_xor              = stream_xor,
     .state_init              = state_init,
     .state_encrypt_update    = state_encrypt_update,
     .state_encrypt_final     = state_encrypt_final,
@@ -99,10 +101,13 @@ struct aegis128x2_implementation aegis128x2_aesni_implementation = {
     .state_mac_final         = state_mac_final,
     .state_mac_reset         = state_mac_reset,
     .state_mac_clone         = state_mac_clone,
+    .state_mac_verify        = state_mac_verify,
 };
 
 #    ifdef __clang__
 #        pragma clang attribute pop
+#    elif defined(__GNUC__)
+#        pragma GCC pop_options
 #    endif
 
 #endif

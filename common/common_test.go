@@ -52,6 +52,9 @@ var _ []byte
 //go:embed libaegis/src/aegis256x4/aegis256x4_avx512.h
 var _ []byte
 
+//go:embed libaegis/src/aegis256x4/aegis256x4_avx512vl.h
+var _ []byte
+
 //go:embed libaegis/src/aegis256x4/implementations.h
 var _ []byte
 
@@ -221,6 +224,9 @@ var _ []byte
 var _ []byte
 
 //go:embed libaegis/src/aegis256x4/aegis256x4_avx512.c
+var _ []byte
+
+//go:embed libaegis/src/aegis256x4/aegis256x4_avx512vl.c
 var _ []byte
 
 //go:embed libaegis/src/aegis256x4/aegis256x4_soft.c

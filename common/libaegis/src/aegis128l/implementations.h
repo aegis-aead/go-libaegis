@@ -20,6 +20,8 @@ typedef struct aegis128l_implementation {
                             size_t maclen, const uint8_t *ad, size_t adlen, const uint8_t *npub,
                             const uint8_t *k);
     void (*stream)(uint8_t *out, size_t len, const uint8_t *npub, const uint8_t *k);
+    void (*stream_xor)(uint8_t *out, const uint8_t *in, size_t len, const uint8_t *npub,
+                       const uint8_t *k);
     void (*encrypt_unauthenticated)(uint8_t *c, const uint8_t *m, size_t mlen, const uint8_t *npub,
                                     const uint8_t *k);
     void (*decrypt_unauthenticated)(uint8_t *m, const uint8_t *c, size_t clen, const uint8_t *npub,
@@ -35,6 +37,7 @@ typedef struct aegis128l_implementation {
     int (*state_mac_final)(aegis128l_mac_state *st_, uint8_t *mac, size_t maclen);
     void (*state_mac_reset)(aegis128l_mac_state *st);
     void (*state_mac_clone)(aegis128l_mac_state *dst, const aegis128l_mac_state *src);
+    int (*state_mac_verify)(aegis128l_mac_state *st_, const uint8_t *mac, size_t maclen);
 } aegis128l_implementation;
 
 #endif

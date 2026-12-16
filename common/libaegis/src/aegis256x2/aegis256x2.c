@@ -144,6 +144,13 @@ aegis256x2_stream(uint8_t *out, size_t len, const uint8_t *npub, const uint8_t *
 }
 
 void
+aegis256x2_stream_xor(uint8_t *out, const uint8_t *in, size_t len, const uint8_t *npub,
+                      const uint8_t *k)
+{
+    implementation->stream_xor(out, in, len, npub, k);
+}
+
+void
 aegis256x2_encrypt_unauthenticated(uint8_t *c, const uint8_t *m, size_t mlen, const uint8_t *npub,
                                    const uint8_t *k)
 {
@@ -182,6 +189,13 @@ aegis256x2_mac_final(aegis256x2_mac_state *st_, uint8_t *mac, size_t maclen)
 int
 aegis256x2_mac_verify(aegis256x2_mac_state *st_, const uint8_t *mac, size_t maclen)
 {
+#if defined(__GNUC__) || defined(__clang__)
+    if (maclen != 16 && maclen != 32) {
+        errno = EINVAL;
+        return -1;
+    }
+    return implementation->state_mac_verify(st_, mac, maclen);
+#else
     uint8_t expected_mac[32];
 
     switch (maclen) {
@@ -195,6 +209,7 @@ aegis256x2_mac_verify(aegis256x2_mac_state *st_, const uint8_t *mac, size_t macl
         errno = EINVAL;
         return -1;
     }
+#endif
 }
 
 void

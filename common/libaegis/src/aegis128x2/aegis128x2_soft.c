@@ -66,6 +66,7 @@ struct aegis128x2_implementation aegis128x2_soft_implementation = {
     .encrypt_unauthenticated = encrypt_unauthenticated,
     .decrypt_unauthenticated = decrypt_unauthenticated,
     .stream                  = stream,
+    .stream_xor              = stream_xor,
     .state_init              = state_init,
     .state_encrypt_update    = state_encrypt_update,
     .state_encrypt_final     = state_encrypt_final,
@@ -76,6 +77,7 @@ struct aegis128x2_implementation aegis128x2_soft_implementation = {
     .state_mac_final         = state_mac_final,
     .state_mac_reset         = state_mac_reset,
     .state_mac_clone         = state_mac_clone,
+    .state_mac_verify        = state_mac_verify,
 };
 
 #endif

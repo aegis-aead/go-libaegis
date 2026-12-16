@@ -8,6 +8,7 @@
 #include "aegis256x4_altivec.h"
 #include "aegis256x4_avx2.h"
 #include "aegis256x4_avx512.h"
+#include "aegis256x4_avx512vl.h"
 #include "aegis256x4_neon_aes.h"
 
 #ifndef HAS_HW_AES
@@ -145,6 +146,13 @@ aegis256x4_stream(uint8_t *out, size_t len, const uint8_t *npub, const uint8_t *
 }
 
 void
+aegis256x4_stream_xor(uint8_t *out, const uint8_t *in, size_t len, const uint8_t *npub,
+                      const uint8_t *k)
+{
+    implementation->stream_xor(out, in, len, npub, k);
+}
+
+void
 aegis256x4_encrypt_unauthenticated(uint8_t *c, const uint8_t *m, size_t mlen, const uint8_t *npub,
                                    const uint8_t *k)
 {
@@ -183,6 +191,13 @@ aegis256x4_mac_final(aegis256x4_mac_state *st_, uint8_t *mac, size_t maclen)
 int
 aegis256x4_mac_verify(aegis256x4_mac_state *st_, const uint8_t *mac, size_t maclen)
 {
+#if defined(__GNUC__) || defined(__clang__)
+    if (maclen != 16 && maclen != 32) {
+        errno = EINVAL;
+        return -1;
+    }
+    return implementation->state_mac_verify(st_, mac, maclen);
+#else
     uint8_t expected_mac[32];
 
     switch (maclen) {
@@ -196,6 +211,7 @@ aegis256x4_mac_verify(aegis256x4_mac_state *st_, const uint8_t *mac, size_t macl
         errno = EINVAL;
         return -1;
     }
+#endif
 }
 
 void
@@ -227,7 +243,13 @@ aegis256x4_pick_best_implementation(void)
 #if defined(__x86_64__) || defined(_M_AMD64) || defined(__i386__) || defined(_M_IX86)
 #    ifdef HAVE_VAESINTRIN_H
     if (aegis_runtime_has_vaes() && aegis_runtime_has_avx512f()) {
-        implementation = &aegis256x4_avx512_implementation;
+        /* Some CPUs run 512-bit AVX-512 as two 256-bit passes internally, and the 256-bit backend
+         * schedules better on those. */
+        if (aegis_runtime_has_avx512vl() && aegis_runtime_has_narrow_avx512()) {
+            implementation = &aegis256x4_avx512vl_implementation;
+        } else {
+            implementation = &aegis256x4_avx512_implementation;
+        }
         return 0;
     }
     if (aegis_runtime_has_vaes() && aegis_runtime_has_avx2()) {

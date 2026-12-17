@@ -3,7 +3,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/aegis-aead/go-libaegis.svg)](https://pkg.go.dev/github.com/aegis-aead/go-libaegis)
 [![License](https://img.shields.io/github/license/aegis-aead/go-libaegis)](https://github.com/aegis-aead/go-libaegis/blob/main/LICENSE)
 
-A Go binding for [libaegis](https://github.com/aegis-aead/libaegis), implementing [the AEGIS family](https://www.rfc-editor.org/rfc/rfc10032.html) of modern authenticated encryption algorithms designed for high performance and security.
+A Go library based on [libaegis](https://github.com/aegis-aead/libaegis), implementing [the AEGIS family](https://www.rfc-editor.org/rfc/rfc10032.html) of modern authenticated encryption algorithms designed for high performance and security.
 
 Note: `libaegis` doesn't have to be installed, the Go package bundles everything.
 
@@ -201,3 +201,4 @@ Always ensure that you use randomly generated keys and unique nonces when using 
 
 - [`github.com/ericlagergren/aegis`](https://github.com/ericlagergren/aegis) and [`AEGIS`](https://github.com/zxx/AEGIS) implement AEGIS without the need for CGO.
 
+Implementations of AEGIS are available for many other languages, see https://github.com/cfrg/draft-irtf-cfrg-aegis-aead .

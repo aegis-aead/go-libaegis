@@ -5,6 +5,8 @@
 
 A Go binding for [libaegis](https://github.com/aegis-aead/libaegis), implementing [the AEGIS family](https://www.rfc-editor.org/rfc/rfc10032.html) of modern authenticated encryption algorithms designed for high performance and security.
 
+Note: `libaegis` doesn't have to be installed, the Go package bundles everything.
+
 ## Features
 
 - Provides a Go wrapper around `libaegis` for seamless integration.
@@ -197,4 +199,5 @@ Always ensure that you use randomly generated keys and unique nonces when using 
 
 ### Alternatives in Go
 
-- [`github.com/ericlagergren/aegis`](https://github.com/ericlagergren/aegis) implements AEGIS-128L and AEGIS-256 without the need for CGO.
+- [`github.com/ericlagergren/aegis`](https://github.com/ericlagergren/aegis) and [`AEGIS`](https://github.com/zxx/AEGIS) implement AEGIS without the need for CGO.
+

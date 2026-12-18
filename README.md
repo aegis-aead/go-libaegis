@@ -199,6 +199,6 @@ Always ensure that you use randomly generated keys and unique nonces when using 
 
 ### Alternatives in Go
 
-- [`github.com/ericlagergren/aegis`](https://github.com/ericlagergren/aegis) and [`AEGIS`](https://github.com/zxx/AEGIS) implement AEGIS without the need for CGO.
+- [`github.com/ericlagergren/aegis`](https://github.com/ericlagergren/aegis) and [`AEGIS`](https://github.com/fzxx/AEGIS) implement AEGIS without the need for CGO.
 
 Implementations of AEGIS are available for many other languages, see https://github.com/cfrg/draft-irtf-cfrg-aegis-aead .
